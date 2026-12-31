@@ -352,7 +352,7 @@ gh pr create --title "Test threshold equality" --body "Cover one HTTP event and 
 ## X. 유지관리 기본 설정
 
 - Settings → Advanced Security에서 Private vulnerability reporting을 활성화한다. 사용할 수 없다면 SECURITY.md에 실제 비공개 연락 경로를 기재한다. [GitHub 비공개 제보 설정](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
-- Actions는 contents 읽기만 허용하고 checkout의 자격 증명 유지를 껐다. 의존성은 전체 커밋 SHA로 고정했다. 정기적으로 [공식 릴리스](https://github.com/actions/checkout/releases)와 비교해 갱신한다. [GitHub Actions 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use)
+- Actions는 contents 읽기만 허용한다. Git이 공개 저장소에서 인증 정보 없이 실행 대상 커밋을 가져온다. SHA-1과 SHA-256을 구분하고 HEAD가 실행 대상과 일치할 때만 테스트한다. 비공개 저장소에서는 별도의 인증 설정이 필요하다. [GitHub Actions 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use)
 - PR의 합성 데이터 여부를 확인한다. GitHub Actions 로그나 이슈 본문에 운영 자료를 복사하지 않는다. 필요하면 main 보호 규칙에 Tests 성공을 추가한다.
 
 ## Y. 다음 버전을 결정한다

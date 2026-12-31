@@ -1,0 +1,6 @@
+# http context
+log_format sentry_min escape=json '{"time":"$time_iso8601","status":$status}';
+
+# Place this additional access_log beside the existing access_log
+# directives for the chosen scope. Preserve the existing logging policy.
+access_log /var/log/nginx/sentry-min.jsonl sentry_min;

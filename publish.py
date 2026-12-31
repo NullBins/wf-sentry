@@ -37,6 +37,23 @@ def copy_verified(target):
     shutil.copyfile(ROOT / "MANIFEST.sha256", target / "MANIFEST.sha256")
 
 
+def verify_tree(stage, tree):
+    """Compare file trees using the remote repository's Git object format."""
+    local = execute("git", "write-tree", cwd=stage)
+    if len(local) != len(tree):
+        algorithm = {40: "sha1", 64: "sha256"}.get(len(tree))
+        if not algorithm:
+            raise ValueError("Unknown Git object format")
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp)
+            copy_verified(other)
+            execute("git", "init", "-q", "-b", "main", "--object-format=" + algorithm, cwd=other)
+            execute("git", "-c", "core.autocrlf=false", "add", "-f", ".", cwd=other)
+            local = execute("git", "write-tree", cwd=other)
+    if tree != local:
+        raise ValueError("Remote tree differs. Review manually.")
+
+
 def release(repo, sha):
     print("Checking Tests for", sha, flush=True)
     for _ in range(60):
@@ -96,8 +113,7 @@ def main():
                           "--hostname", "github.com", "--jq", ".sha")
         tree = execute("gh", "api", "repos/" + login + "/" + NAME + "/git/commits/" + sha,
                        "--hostname", "github.com", "--jq", ".tree.sha")
-        if tree != execute("git", "write-tree", cwd=stage):
-            raise ValueError("Remote tree differs. Review manually.")
+        verify_tree(stage, tree)
         release(repo, sha)
 
 

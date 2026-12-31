@@ -32,14 +32,14 @@ Linux, macOS, Windows WSL의 Bash를 기준으로 한다. [Python 3.12](https://
 python3 --version
 git --version
 gh --version
-python3 -m zipfile -t wf-sentry.zip
-python3 -m zipfile -e wf-sentry.zip .
-cd wf-sentry
+python3 -m zipfile -t wf-sentry-0.2.0.zip
+python3 -m zipfile -e wf-sentry-0.2.0.zip .
+cd wf-sentry-0.2.0
 ls -a
 python3 -B -m sentrykit --help
 ```
 
-위 명령은 이 가이드와 함께 전달된 ZIP 기준이다. GitHub 소스 ZIP은 버전이 붙은 폴더를 생성할 수 있다. 이미 압축을 풀었다면 README.md와 sentrykit이 보이는 폴더로 바로 이동한다. 이후 명령은 별도 표시가 없으면 이 폴더에서 실행한다. gh가 없어도 Q절까지 실습할 수 있다.
+위 명령은 [v0.2.0의 Source code (zip)](https://github.com/NullBins/wf-sentry/releases/tag/v0.2.0) 기준이다. GitHub 소스 ZIP은 버전이 붙은 폴더를 생성할 수 있다. 이미 압축을 풀었다면 README.md와 sentrykit이 보이는 폴더로 바로 이동한다. 이후 명령은 별도 표시가 없으면 이 폴더에서 실행한다. Q절까지는 GitHub CLI가 필요 없다.
 
 ## D. 첫 실행
 
@@ -49,7 +49,7 @@ python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log > demo.
 python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --format json > demo.json
 ```
 
-브라우저의 파일 열기로 demo.html을 선택한다. 이 파일에는 CSS와 SVG가 포함된다. 웹 서버와 인터넷 연결 없이 열 수 있다. 표의 필터는 표만 바꾼다. 인쇄할 때는 전체 행이 나온다. 결과가 민감하면 인쇄 범위에 주의한다.
+브라우저의 파일 열기로 demo.html을 선택한다. 아래 표는 기본 5분 보기 기준이다. 이 파일에는 CSS와 SVG가 포함된다. 웹 서버와 인터넷 연결 없이 열 수 있다. 표의 필터는 표만 바꾼다. 인쇄할 때는 전체 행이 나온다. 결과가 민감하면 인쇄 범위에 주의한다.
 
 |기본 예제에서 확인할 항목|기대값|
 |---|---|
@@ -58,6 +58,8 @@ python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --forma
 |전체 구간 / 둘 중 하나 이상 기준 도달 / 동시 도달|24 / 5 / 3|
 |동시 도달 시작 UTC|09:55, 10:00, 10:05|
 |누락 상태가 있는 구간|09:35|
+
+상단에서 10분을 선택한다. 전체는 12구간, 어느 한 기준 이상 도달은 7구간, 동시 도달은 09:50, 10:00, 10:30 UTC의 3구간이다. 누락 표시는 09:30 구간에 있다. 아래 화면은 10분 보기다.
 
 ![실제 합성 보고서](demo.png)
 
@@ -73,8 +75,7 @@ python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --forma
 |tests/test_app.py|함수 단위와 프로그램 전체 동작 검증|
 |.agents/skills/webflow-review/SKILL.md|Codex로 합성 예제 재검증|
 |.github/workflows/test.yml|push·PR마다 테스트|
-|publish.py 및 MANIFEST.sha256|검증한 최초 배포본을 새 저장소에 공개|
-|docs/RELEASE.md|첫 릴리스에 표시할 내용|
+|README.md 및 README.en.md|한국어 및 영어 사용법|
 
 <a id="input"></a>
 ## F. Nginx 웹 입력을 만든다
@@ -144,14 +145,17 @@ web_event는 json.loads의 object_pairs_hook으로 중복 키를 검사한다. t
 
 flow_event는 버전과 열 개수, 시작과 종료의 순서, action과 log-status의 조합을 먼저 본다. OK일 때 주소와 숫자 필드를 검사한다. SKIPDATA 및 NODATA는 품질 지표로만 기록한다. 모든 AWS 변형을 검증하지 않으며 계정 ID와 ENI의 실재 여부도 검증하지 않는다.
 
-## K. 5분 구간으로 변환한다
+## K. UTC 기준 5분과 10분 구간을 만든다
 
 ```python
-bucket = unix_seconds // 300
-start_seconds = bucket * 300
+base = unix_seconds // 300
+bucket = base // (minutes // 5)
+start_seconds = bucket * minutes * 60
 ```
 
-09:04:59와 09:05:00은 다른 구간이다. UTC로 맞춰 정렬한 뒤 가장 이른 구간부터 마지막 구간까지 빈 칸을 채운다. 최대 288칸은 UTC 경계에 맞춘 24시간 분량이다. 달력상 두 날짜에 걸쳐도 288칸까지 처리한다. 날짜 범위는 UTC 기준 1970년부터 2099년까지다.
+입력을 한 번 읽어 5분 단위로 세고 10분 보기에서는 UTC 경계에 맞춰 두 칸의 건수를 합친다. 09:09:59는 09:00 구간에, 09:10:00은 09:10 구간에 속한다. 첫 관측이 09:07이라도 10분 구간은 09:00에 시작한다. 가장 이른 구간부터 마지막 구간까지 빈 칸도 채운다.
+
+자정을 지나도 되지만 정렬된 구간의 합은 최대 24시간이다. 5분은 288칸, 10분은 144칸까지다. 예를 들어 09:05부터 다음 날 09:00까지 기록이 있으면 5분 288칸이지만 10분은 145칸이다. 이때 5분으로 실행하면 HTML에 5분 보기만 표시하고 10분을 요청하면 코드 2로 거부한다. 날짜 범위는 UTC 기준 1970년부터 2099년까지다.
 
 ## L. 신호를 계산한다
 
@@ -174,9 +178,18 @@ python3 -B -m unittest discover -s tests -v
 cd -
 ```
 
-실습 폴더를 만들지 않았다면 마지막 이동 명령은 생략한다. tests/test_app.py의 15개 테스트는 정상 집계, 기준 변경, 시간대, 구간 경계, 누락, 날짜 한도, 헤더, 품질 상태, IPv6, 원문 비출력, 잘못된 웹·흐름 입력, 크기 제한, CLI 성공과 실패를 확인한다.
+실습 폴더를 만들지 않았다면 마지막 이동 명령은 생략한다. tests/test_app.py의 25개 테스트는 정상 집계, 기준 변경, 시간대, 구간 경계, 누락, 날짜 한도, 헤더, 품질 상태, IPv6, 원문 비출력, 잘못된 웹·흐름 입력, 크기 제한, CLI 성공과 실패를 확인한다.
 
-## O. 임계값을 바꿔 본다
+## O. 구간 길이와 임계값을 각각 비교한다
+
+```bash
+python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --minutes 10 > ten.html
+python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --minutes 10 --format json > ten.json
+```
+
+HTML은 처음 열리는 구간을 지정한다. 최신 브라우저에서 상단의 분석 구간을 전환해 본다. HTML에는 두 보기의 집계가 포함될 수 있으니 10분 단위로만 전달해야 할 경우 JSON을 사용한다. JSON은 선택한 구간만 기록하며 schema는 1, minutes는 5 또는 10이다. 예제에서 10:30과 10:35의 웹 합계는 각각 2와 3이다. 10분으로 합치면 웹 5건, 거부 8건으로 두 조건을 충족한다. 기준은 구간당 절대 건수이며 자동으로 두 배가 되지 않는다.
+
+다음은 기본 5분 보기에서 기준값만 변경하는 실습이다.
 
 ```bash
 python3 -B -m sentrykit --web examples/web.jsonl --flow examples/vpc.log --web-min 10 --flow-min 10 > strict.html
@@ -210,163 +223,51 @@ $webflow-review 합성 예제에서 기본 기준과 10/10을 비교해 주고 �
 SKILL.md의 name과 description은 선택 조건을 정한다. 본문은 허용된 명령과 성공 기준을 담는다. 정상 호출에서는 3구간과 1구간이 나오는지, 실제 운영 로그를 요청했을 때 읽지 않는지, README 번역 요청에서 불필요하게 호출되지 않는지 각각 평가한다. [Codex 스킬 문서](https://developers.openai.com/codex/skills/)
 
 <a id="publish"></a>
-## R. 공개할 내용을 점검한다
+## R. 배포할 파일을 확인한다
 
-GitHub 배포 범위는 **개인 계정의 새 공개 저장소 wf-sentry, main 브랜치, v0.1.0 릴리스**다. 실행 중인 웹 서비스를 외부에 노출하거나 운영 보고서를 게시하지 않는다. GitHub Releases가 자동 제공하는 소스 ZIP에 실행 코드와 문서가 포함된다.
-
-1. 배포 전 LICENSE의 MIT 조건과 권리자 표기를 확인한다. [MIT 조건](https://choosealicense.com/licenses/mit/)
-2. README, SECURITY, CONTRIBUTING, 예제, 스크린샷을 확인한다. 실제 로그를 examples 아래에 넣지 않는다.
-3. MANIFEST.sha256은 이 배포본에서 복사할 파일의 목록과 SHA-256이다. 자체 서명이 없으므로 신뢰할 수 있는 원본으로부터 받았는지 별도로 확인한다. 원본 배포본을 고쳤다면 자동 공개 대신 변경 사항을 검토하고 W절의 작업 흐름을 사용한다.
-4. 아래 명령을 실행한다. Git 2.28 이상이 필요하다. 네트워크 호출과 원격 변경은 없다.
+개발은 Git으로 복제한 저장소에서 진행한다. 아래 단계는 기존 저장소의 유지관리자를 위한 절차다. 첫 배포용 스크립트는 v0.1.0 태그에만 남아 있다.
 
 ```bash
-python3 -B publish.py
+git status --short
+git diff --check
+git ls-files
 ```
 
-Dry run OK와 공개할 파일 목록을 확인한다. 배포 도구는 목록에 있는 파일만 임시 폴더에 복사한 뒤 테스트하고 Git 스테이징까지 확인한다. 현재 폴더의 Git 이력이나 별도 로그는 복사하지 않는다.
+## S. 입력과 출력의 공개 범위를 점검한다
 
-## S. GitHub 인증을 확인한다
+예제 두 파일과 화면 캡처가 합성 데이터인지 확인한다. 실제 보고서와 원본, 자격 정보는 저장소에 넣지 않는다. 보고서를 공유할 때는 선택하지 않은 구간의 집계도 HTML에 들어갈 수 있다는 점을 확인한다.
 
-사용자가 관리하는 로컬 PC에서 실행한다. 비밀번호와 토큰을 채팅, 소스 코드, 명령 인자에 입력하지 않는다.
+## T. 변경을 검증한다
+
+테스트를 실행하고 5분과 10분 JSON의 totals가 일치하는지 확인한다. 날짜 경계와 빈 구간도 검증한다. README 두 언어의 명령과 예제 결과를 함께 갱신한다.
+
+## U. 변경을 제출한다
+
+개발 브랜치에서 수정한 파일만 스테이징한 뒤 git diff --cached로 검토한다. PR에는 변경 이유와 재현 명령, 결과를 기록한다. [기여 방법](../CONTRIBUTING.md)을 참고한다.
+
+## V. CI 결과를 확인한다
+
+GitHub Actions는 공개 저장소에서 이벤트의 정확한 커밋을 가져온다. SHA-1과 SHA-256을 구분하고 HEAD가 실행 대상과 일치할 때만 테스트한다. 비공개 저장소에서는 별도 인증 설정이 필요하다. [GitHub Actions 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use)
+
+## W. 배포 커밋을 선택한다
 
 ```bash
-gh auth status --hostname github.com
-gh api user --jq .login
+git fetch origin main --tags
+sha=$(git rev-parse origin/main)
+gh run list --commit "$sha" --event push
+git tag --list
 ```
 
-인증이 없으면 다음을 실행하고 GitHub에서 직접 로그인한다. 워크플로 파일을 게시할 권한이 필요하다. 이미 인증한 계정의 OAuth 권한만 부족한 경우에는 gh auth refresh -h github.com -s workflow를 검토한다. [GitHub CLI 로그인](https://cli.github.com/manual/gh_auth_login)
+게시 대상 main 커밋과 Tests 성공 기록이 일치하는지, 새 버전명이 기존 태그와 충돌하지 않는지 확인한다.
 
-```bash
-gh auth login --hostname github.com --git-protocol https --web --scopes workflow
-gh api user --jq .login
-```
+## X. 릴리스를 게시한다
 
-401이 계속되면 해당 환경에서 계정 연결을 갱신한다. 관리형 환경이 제공하는 인증 값이 개인 PC의 로그인과 다를 수 있다. 인증 관련 환경변수의 값을 출력하거나 공유하지 않는다.
+GitHub의 Releases → Draft a new release에서 새 버전명과 검증한 커밋을 지정한다. 변경점, 호환성, 기본값과 제한 사항을 작성한다. 대상 커밋을 확인한 뒤 정식 릴리스로 게시한다. 기존 태그는 이동하지 않는다. [GitHub 릴리스 관리](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
 
-## T. 새 개인 저장소를 자동으로 공개한다
+## Y. 게시된 소스에서 재검증한다
 
-**이 단계는 공개 게시 작업이다.** 기존에 같은 이름의 저장소가 있으면 이 절을 건너뛰고 V절을 참고한다. 아래 YOUR_LOGIN을 S절에서 확인한 정확한 사용자명으로 바꾼다. 원본 ZIP을 풀고 R절 검사를 통과한 폴더에서 실행한다.
+릴리스의 Source code (zip)을 빈 폴더에 풀고 D절과 O절을 실행한다. 커밋, Actions 링크, 소스 다운로드 주소 및 결과를 기록한다.
 
-```bash
-python3 -B publish.py --publish YOUR_LOGIN
-```
+## Z. 후속 관리
 
-스크립트의 순서와 중단 지점은 다음과 같다.
-
-1. 체크섬과 15개 테스트를 확인하고 임시 Git 저장소를 준비한다.
-2. 로그인 이름 일치 여부를 확인한다. GitHub의 ID 기반 noreply 주소로 최초 커밋을 만든다.
-3. gh repo create로 새 공개 저장소를 만든다. 실패 시 기존 저장소에는 push하지 않는다. [gh repo create](https://cli.github.com/manual/gh_repo_create)
-4. HTTPS로 main에 한 번 push하고 원격 커밋의 Git 트리와 로컬 트리를 비교한다.
-5. 해당 커밋의 push 이벤트로 생성된 Tests 워크플로를 최대 약 3분간 찾고, 발견하면 완료 상태를 기다린다. 성공이 아니면 릴리스를 만들지 않는다. [gh run list](https://cli.github.com/manual/gh_run_list) · [gh run watch](https://cli.github.com/manual/gh_run_watch)
-6. 성공한 커밋을 대상으로 v0.1.0 태그와 릴리스를 만든 뒤 릴리스 URL을 조회한다. 릴리스 노트는 docs/RELEASE.md다. [gh release create](https://cli.github.com/manual/gh_release_create)
-
-초기 공개용 임시 Git 저장소는 명령 종료 시 정리된다. 성공 후에는 아래처럼 새 폴더로 clone해 계속 개발한다.
-
-```bash
-gh repo clone YOUR_LOGIN/wf-sentry ../wf-sentry-dev
-cd ../wf-sentry-dev
-python3 -B -m unittest discover -s tests -v
-```
-
-## U. 실제 게시 결과를 확인한다
-
-```bash
-gh repo view YOUR_LOGIN/wf-sentry --json url,visibility,defaultBranchRef
-gh run list -R YOUR_LOGIN/wf-sentry --limit 3
-gh release view v0.1.0 -R YOUR_LOGIN/wf-sentry --json url,tagName,isDraft
-```
-
-공개 범위 PUBLIC, 기본 브랜치 main, 해당 커밋의 Tests 성공, isDraft가 false인지 본다. GitHub에서 README 이미지와 문서 링크도 확인한다. 테스트용 로컬 커밋이나 로컬 태그는 원격 게시 증거가 될 수 없다.
-
-## V. 실패 위치별 복구
-
-|현상|조치|
-|---|---|
-|No module named sentrykit|현재 폴더에 README.md와 sentrykit이 있는지 확인한다.|
-|Input rejected|예제부터 다시 실행한다. ISO 시간대, 14열, 한도, BOM, 빈 줄, 범위를 순서대로 확인한다.|
-|Changed release file|파일이 바뀌었다. 원본 ZIP을 새 폴더에 풀어 사용하고 바꾼 파일은 별도로 검토한다.|
-|저장소 이름 충돌|동일한 이름의 기존 프로젝트를 덮어쓰지 않는다. 본인이 준비한 저장소면 아래 절차를 따른다.|
-|저장소만 생성되고 push 실패|권한과 브랜치 규칙을 확인한다. 아래 절차로 복구한다.|
-|워크플로 없음 또는 보류|Actions 허용 여부, 워크플로 파일, 승인 요청, push 커밋을 확인한다. 코드가 같고 CI가 통과했다면 다음 명령을 실행한다.|
-|릴리스가 이미 존재|gh release view로 확인한다. 기존 태그를 지우거나 강제 이동하지 않는다.|
-
-```bash
-python3 -B publish.py --release-only YOUR_LOGIN
-```
-
-위 명령은 main의 트리가 동봉한 파일과 정확히 같고 해당 push의 Tests가 통과했을 때만 게시한다. 이미 README가 있는 본인 전용 저장소로 복구할 때는 다음을 **원본 배포 폴더**에서 시작한다. 기존 README 등 같은 경로가 바뀌므로 먼저 본인이 새로 준비한 빈 프로젝트인지 확인한다. 하위 폴더에 기존 프로젝트가 있으면 멈춘다.
-
-```bash
-python3 -B publish.py
-gh repo clone YOUR_LOGIN/wf-sentry ../webflow-recovery
-git -C ../webflow-recovery status --short
-git -C ../webflow-recovery ls-files
-```
-
-비어 있거나 초기 README만 있는 경우에 아래를 실행한다. 다른 파일과 기존 작업이 있다면 복사하지 않는다. 기본 브랜치가 main인지 확인한다. 커밋 전에 Git의 사용자명과 이메일 공개 범위를 확인한다.
-
-```bash
-python3 - <<'PY'
-from pathlib import Path
-from publish import copy_verified
-copy_verified(Path("../webflow-recovery"))
-PY
-cd ../webflow-recovery
-git add -- .agents .github .gitattributes .gitignore CONTRIBUTING.md LICENSE README.md SECURITY.md MANIFEST.sha256 docs examples publish.py sentrykit tests
-git diff --cached --stat
-git diff --cached --check
-python3 -B -m unittest discover -s tests -v
-git commit -m "Publish Webflow Sentry v0.1.0"
-git push origin HEAD:main
-python3 -B publish.py --release-only YOUR_LOGIN
-```
-
-## W. 첫 기여를 만든다
-
-공개한 저장소를 clone한 개발 폴더에서 새 브랜치를 만든다.
-
-```bash
-git switch -c test/threshold-equality
-```
-
-tests/test_app.py의 TestReport 클래스 안에 다음 메서드를 넣는다. 웹과 네트워크가 기준에 정확히 도달할 때도 both가 되는지를 검증한다.
-
-```python
-    def test_equality(self):
-        flow = F.replace(b"ACCEPT", b"REJECT")
-        result = run(W, flow, web_min=1, flow_min=1)
-        self.assertEqual(result["windows"][0]["flag"], "both")
-```
-
-```bash
-python3 -B -m unittest discover -s tests -v
-git diff -- tests/test_app.py
-git add tests/test_app.py
-git commit -m "Cover exact threshold equality"
-git push -u origin test/threshold-equality
-gh pr create --title "Test threshold equality" --body "Cover one HTTP event and one REJECT at the exact thresholds."
-```
-
-16개 테스트 통과와 PR의 CI 상태를 확인한다. MANIFEST.sha256은 최초 배포 파일용 스냅샷이다. 이후 버전에서는 별도 검토를 거쳐 공개 목록과 해시, 릴리스 노트, 버전 상수를 함께 갱신해야 한다. 새 버전부터는 기존 저장소에서 PR을 병합하고 Actions가 성공한 커밋을 지정해 gh release create를 사용한다. 초기 저장소 생성 명령은 반복하지 않는다.
-
-## X. 유지관리 기본 설정
-
-- Settings → Advanced Security에서 Private vulnerability reporting을 활성화한다. 사용할 수 없다면 SECURITY.md에 실제 비공개 연락 경로를 기재한다. [GitHub 비공개 제보 설정](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
-- Actions는 contents 읽기만 허용한다. Git이 공개 저장소에서 인증 정보 없이 실행 대상 커밋을 가져온다. SHA-1과 SHA-256을 구분하고 HEAD가 실행 대상과 일치할 때만 테스트한다. 비공개 저장소에서는 별도의 인증 설정이 필요하다. [GitHub Actions 보안 지침](https://docs.github.com/en/actions/reference/security/secure-use)
-- PR의 합성 데이터 여부를 확인한다. GitHub Actions 로그나 이슈 본문에 운영 자료를 복사하지 않는다. 필요하면 main 보호 규칙에 Tests 성공을 추가한다.
-
-## Y. 다음 버전을 결정한다
-
-|버전 후보|사용자 문제|완료 기준|
-|---|---|---|
-|0.1.1|경계에서 분류가 틀릴까 걱정된다|동일 기준 테스트 및 문서 보완|
-|0.2.0|AWS 집계 간격이 10분이다|5분과 10분 구간 선택, 날짜 경계와 한도 테스트|
-|0.3.0|주간 변화가 궁금하다|여러 개의 집계 JSON을 비교하고 출처 누락을 별도 표시|
-
-신규 기능은 합성 데이터에서 검증한 뒤 추가한다. 필요한 입력과 공개되는 정보가 늘어나면 데이터 흐름을 먼저 검토한다.
-
-## Z. 완료 기록과 포트폴리오
-
-README와 릴리스 주소, 커밋 SHA, CI 실행 링크, 로컬 OS와 Python 버전, 합성 보고서, 기준 변경 결과, 남은 한계를 기록한다. 예를 들면 “웹 501건과 VPC 335행을 UTC 24개 구간에 정렬했다. 두 기준을 5에서 10으로 조정하자 동시 도달 구간이 3개에서 1개로 줄었다. 누락 상태 1행은 별도 표기했다.”라고 설명할 수 있다. 이 숫자는 합성 실험 결과다. 실제 탐지 정확도와 구별한다.
-
-다음 실습은 [단계별 프롬프트](PROMPTS.ko.md)를 사용한다.
+문제 제보는 [보안 정책](../SECURITY.md)을 따른다. 다음 버전에서는 실제 제보를 합성 예제로 바꾸고 재현 테스트를 추가한다. [후속 프롬프트](PROMPTS.ko.md)에서 반복 점검 방법을 선택할 수 있다.

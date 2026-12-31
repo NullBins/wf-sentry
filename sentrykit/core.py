@@ -8,7 +8,9 @@ import re
 MAX_BYTES = 4096
 MAX_ROWS = 100_000
 MAX_TOTAL = 32 * 1024 * 1024
-MAX_WINDOWS = 288
+INTERVALS = (5, 10)
+BASE_MINUTES = min(INTERVALS)
+DAY_MINUTES = 24 * 60
 WEB_CODES = (401, 403, 429)
 FIELDS = ("requests", "auth", "server_errors", "accept", "reject", "skip", "idle")
 HEADER = ("version account-id interface-id srcaddr dstaddr srcport dstport "
@@ -77,8 +79,8 @@ def rows(stream):
         yield raw.decode("utf-8")
 
 
-def analyze(web, flow, web_min=5, flow_min=5):
-    require(1 <= web_min <= MAX_ROWS and 1 <= flow_min <= MAX_ROWS)
+def _read_buckets(web, flow):
+    """Read each input once, retaining only the smallest interval's counts."""
     buckets = defaultdict(Counter)
     for source, stream in (("web", web), ("vpc", flow)):
         seen = False
@@ -91,20 +93,49 @@ def analyze(web, flow, web_min=5, flow_min=5):
                     continue
                 ts, event = flow_event(parts)
             require(0 <= ts < 4102444800)
-            buckets[ts // 300].update(event)
-            require(len(buckets) <= MAX_WINDOWS)
+            buckets[ts // (60 * BASE_MINUTES)].update(event)
+            require(len(buckets) <= DAY_MINUTES // BASE_MINUTES)
             seen = True
         require(seen)
-    require(max(buckets) - min(buckets) < MAX_WINDOWS)
+    return buckets
+
+
+def _fits(base, minutes):
+    factor = minutes // BASE_MINUTES
+    return max(base) // factor - min(base) // factor < DAY_MINUTES // minutes
+
+
+def _summarize(base, web_min, flow_min, minutes):
+    factor = minutes // BASE_MINUTES
+    buckets = defaultdict(Counter)
+    for key, counts in base.items():
+        buckets[key // factor].update(counts)
     windows = []
     for key in range(min(buckets), max(buckets) + 1):
         counts = buckets[key]
-        stamp = datetime.fromtimestamp(key * 300, timezone.utc)
+        stamp = datetime.fromtimestamp(key * minutes * 60, timezone.utc)
         web_hit, net_hit = counts["auth"] >= web_min, counts["reject"] >= flow_min
         flag = ("both" if web_hit and net_hit else "web" if web_hit
                 else "vpc" if net_hit else "none")
         windows.append(dict(utc=stamp.strftime("%Y-%m-%d %H:%M"), flag=flag,
                             **{k: counts[k] for k in FIELDS}))
-    return dict(schema=1, minutes=5, web_min=web_min, flow_min=flow_min,
+    return dict(schema=1, minutes=minutes, web_min=web_min, flow_min=flow_min,
                 totals={k: sum(w[k] for w in windows) for k in FIELDS},
                 windows=windows)
+
+
+def analyze(web, flow, web_min=5, flow_min=5, minutes=5):
+    """Return one JSON-compatible report, preserving the v0.1 default."""
+    return analyze_views(web, flow, web_min, flow_min, minutes, compare=False)[0]
+
+
+def analyze_views(web, flow, web_min=5, flow_min=5, minutes=5, *, compare=True):
+    """Return the requested view first, then any other views within 24 hours."""
+    require(type(minutes) is int and minutes in INTERVALS)
+    require(1 <= web_min <= MAX_ROWS and 1 <= flow_min <= MAX_ROWS)
+    base = _read_buckets(web, flow)
+    require(_fits(base, minutes))
+    sizes = [minutes]
+    if compare:
+        sizes.extend(m for m in INTERVALS if m != minutes and _fits(base, m))
+    return [_summarize(base, web_min, flow_min, m) for m in sizes]
